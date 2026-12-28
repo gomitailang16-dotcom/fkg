@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>マイ動画セーバー</title>
+<style>
+:root{--ink:#f4f1ff;--mute:#a7a1c4;--line:rgba(255,255,255,.13);--a:#ff5d73;--b:#ffb457}
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;display:grid;place-items:center;padding:32px 16px;color:var(--ink);
+ font-family:"Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif;
+ background:radial-gradient(700px 500px at 12% 8%,#4b2a7b 0,transparent 65%),
+ radial-gradient(600px 500px at 92% 92%,#7a2847 0,transparent 65%),#100c22}
+main{width:min(560px,100%);padding:clamp(24px,6vw,44px);border:1px solid var(--line);border-radius:28px;
+ background:rgba(255,255,255,.055);backdrop-filter:blur(18px);box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.mark{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;
+ background:linear-gradient(135deg,var(--a),var(--b));margin-bottom:20px}
+h1{font-size:clamp(26px,6vw,34px);letter-spacing:.02em}
+.sub{color:var(--mute);margin:8px 0 28px;line-height:1.7}
+input[type=url]{width:100%;padding:17px 18px;font:inherit;color:var(--ink);background:rgba(0,0,0,.3);
+ border:1px solid var(--line);border-radius:14px;outline:none;transition:.2s}
+input[type=url]:focus{border-color:var(--b);box-shadow:0 0 0 4px rgba(255,180,87,.18)}
+fieldset{border:0;padding:0;margin:16px 0;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+fieldset input{position:absolute;opacity:0}
+fieldset span{display:block;text-align:center;padding:11px;border:1px solid var(--line);border-radius:12px;
+ color:var(--mute);cursor:pointer;transition:.2s}
+fieldset input:checked+span{color:var(--ink);border-color:var(--a);background:rgba(255,93,115,.18)}
+fieldset input:focus-visible+span{outline:2px solid var(--b)}
+button{width:100%;padding:17px;border:0;border-radius:14px;font:inherit;font-weight:700;color:#1a0f24;cursor:pointer;
+ background:linear-gradient(100deg,var(--a),var(--b));transition:transform .15s,filter .2s}
+button:hover{transform:translateY(-2px);filter:brightness(1.08)}
+button:disabled{cursor:wait;filter:grayscale(.6);transform:none}
+#box{margin-top:24px;display:none}
+.row{display:flex;justify-content:space-between;gap:12px;font-size:14px;margin-bottom:10px}
+#msg{overflow-wrap:anywhere}
+.bar{height:10px;border-radius:99px;background:rgba(0,0,0,.35);overflow:hidden}
+#fill{height:100%;width:0;background:linear-gradient(90deg,var(--a),var(--b));transition:width .4s}
+footer{margin-top:28px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;color:var(--mute);line-height:1.8}
+</style>
+</head>
+<body>
+<main>
+ <div class="mark"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1a0f24" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></div>
+ <h1>マイ動画セーバー</h1>
+ <p class="sub">自分が投稿した動画のURLを貼って、パソコンに保存します。</p>
+ <form id="form">
+  <input id="url" type="url" required placeholder="https://youtu.be/..." aria-label="動画のURL">
+  <fieldset aria-label="画質">
+   <label><input type="radio" name="q" value="best" checked><span>最高画質</span></label>
+   <label><input type="radio" name="q" value="1080"><span>1080p</span></label>
+   <label><input type="radio" name="q" value="720"><span>720p</span></label>
+  </fieldset>
+  <button id="go">ダウンロード</button>
+ </form>
+ <div id="box" role="status">
+  <div class="row"><span id="msg"></span><span id="pct"></span></div>
+  <div class="bar"><div id="fill"></div></div>
+ </div>
+ <footer>保存先: app.py と同じ場所の downloads フォルダ<br>自分が投稿した動画に使ってください。</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function show(text, percent){
+  $('box').style.display = 'block';
+  $('msg').textContent = text;
+  $('pct').textContent = percent == null ? '' : Math.round(percent) + '%';
+  if (percent != null) $('fill').style.width = percent + '%';
+}
+const fail = text => { show(text, null); $('go').disabled = false; };
+if (location.protocol === 'file:') fail('このファイルは直接開かず、python app.py を実行してください。');
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('go').disabled = true;
+  show('準備しています…', 0);
+  try {
+    const res = await fetch('/download', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({url:$('url').value, quality:document.querySelector('[name=q]:checked').value})});
+    const data = await res.json();
+    if (!res.ok) return fail(data.message);
+    poll(data.id);
+  } catch { fail('app.py が動いているか確認してください。'); }
+});
+
+async function poll(id){
+  try {
+    const job = await (await fetch('/status/' + id)).json();
+    if (job.state === 'error') return fail('失敗しました: ' + job.message);
+    if (job.state === 'done'){ show('保存しました: ' + job.title, 100); $('go').disabled = false; return; }
+    show(job.state === 'processing' ? '映像と音声をまとめています…' : (job.title || '読み込み中…'), job.percent);
+    setTimeout(() => poll(id), 700);
+  } catch { fail('app.py との接続が切れました。'); }
+}
+</script>
+</body>
+</html>
